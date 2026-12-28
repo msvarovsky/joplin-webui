@@ -1,0 +1,14 @@
+# Throwaway Joplin Server (SQLite) for development. Default login: admin@localhost / admin
+services:
+  joplin:
+    image: joplin/server:latest
+    ports:
+      - "127.0.0.1:22300:22300"  # localhost only: default admin/admin login
+    environment:
+      - APP_PORT=22300
+      - APP_BASE_URL=http://localhost:22300
+      - DB_CLIENT=sqlite3
+    volumes:
+      - joplin-data:/home/joplin
+volumes:
+  joplin-data:

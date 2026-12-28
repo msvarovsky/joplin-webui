@@ -1,0 +1,30 @@
+services:
+  joplin-webui:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      args:
+        # Set by Jenkins; "dev" when built by hand.
+        APP_VERSION: ${APP_VERSION:-dev}
+    image: joplin-webui
+    container_name: Joplin-WebUI
+    restart: unless-stopped
+    ports:
+      - "2611:5173"
+    environment:
+      # Reachable from the internet through Cloudflare, so only the servers listed here may be proxied to.
+      # Separate several servers with commas, e.g. http://192.168.1.14:3020,http://192.168.1.50:3030
+      JOPLIN_ALLOWED_SERVERS: http://192.168.1.14:3020
+
+      DEFAULT_JOPLIN_SERVER: http://192.168.1.14:3020
+
+      # Must match the host in the Joplin Server's APP_BASE_URL.
+      # It applies to every server: delete this line if JOPLIN_ALLOWED_SERVERS lists more than one.
+      JOPLIN_UPSTREAM_HOST: 192.168.1.14:3020
+    networks:
+      # Shared with the Cloudflare tunnel, so that Cloudflare can reach the web UI.
+      - hostuju-cloudflare
+
+networks:
+  hostuju-cloudflare:
+    external: true

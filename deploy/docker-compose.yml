@@ -1,0 +1,52 @@
+# Joplin WebUI together with a Joplin Server to sign in to.
+#
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Then open http://localhost:5173. A fresh Joplin Server has one account, admin@localhost / admin:
+# sign in and change that password straight away (Settings -> Account).
+#
+# Already have a Joplin Server? Delete the `joplin` service and `depends_on`, and set DEFAULT_JOPLIN_SERVER
+# (and JOPLIN_ALLOWED_SERVERS) below to its address.
+services:
+  webui:
+    # The image is tagged joplin-webui and the container is named Joplin-WebUI (see it with `docker ps`).
+    image: joplin-webui
+    container_name: Joplin-WebUI
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      # The server the login page offers, reached from inside the compose network.
+      DEFAULT_JOPLIN_SERVER: http://joplin:22300
+      # Only this server can be proxied to. Without this line, anyone who can open the web UI could make
+      # it fetch any address. Add more servers, comma-separated, if you want to allow them.
+      JOPLIN_ALLOWED_SERVERS: http://joplin:22300
+      # Joplin Server only answers to the host in its APP_BASE_URL (below), not to "joplin:22300", so the
+      # proxy has to say it's talking to that host. Keep this equal to the host part of APP_BASE_URL.
+      JOPLIN_UPSTREAM_HOST: localhost:22300
+    depends_on:
+      - joplin
+    restart: unless-stopped
+
+  joplin:
+    image: joplin/server:latest
+    ports:
+      # Published so the Joplin desktop and mobile apps can sync with it too. Localhost only, as it still
+      # has the default admin account until you change it.
+      - "127.0.0.1:22300:22300"
+    environment:
+      APP_PORT: 22300
+      # The address the Joplin apps will use. Change it (and JOPLIN_UPSTREAM_HOST above) when you put the
+      # server behind a real domain, e.g. https://joplin.example.com
+      APP_BASE_URL: http://localhost:22300
+      # SQLite keeps this example to a single container. For real use, switch to PostgreSQL, see
+      # https://joplinapp.org/help/install/server_docker
+      DB_CLIENT: sqlite3
+    volumes:
+      - joplin-data:/home/joplin
+    restart: unless-stopped
+
+volumes:
+  joplin-data:
