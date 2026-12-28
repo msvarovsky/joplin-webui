@@ -42,7 +42,7 @@ services:
       # server behind a real domain, e.g. https://joplin.example.com
       APP_BASE_URL: http://localhost:22300
       # SQLite keeps this example to a single container. For real use, switch to PostgreSQL, see
-      # https://joplinapp.org/help/install/server_docker
+      # https://github.com/laurent22/joplin/blob/dev/packages/server/README.md
       DB_CLIENT: sqlite3
     volumes:
       - joplin-data:/home/joplin

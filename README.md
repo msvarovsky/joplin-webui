@@ -1,6 +1,6 @@
 # Joplin WebUI
 
-A fast, keyboard-friendly web client for [Joplin Server](https://joplinapp.org/help/apps/joplin_server). Sign in to your own server, browse your notebooks and tags, search, and read and edit your notes from any browser.
+A fast, keyboard-friendly web client for [Joplin Server](https://github.com/laurent22/joplin/blob/dev/packages/server/README.md). Sign in to your own server, browse your notebooks and tags, search, and read and edit your notes from any browser.
 
 > Unofficial. This project is not affiliated with or endorsed by the Joplin project. It was implemented with the help of AI.
 
@@ -148,7 +148,7 @@ services:
       # server behind a real domain, e.g. https://joplin.example.com
       APP_BASE_URL: http://localhost:22300
       # SQLite keeps this example to a single container. For real use, switch to PostgreSQL, see
-      # https://joplinapp.org/help/install/server_docker
+      # https://github.com/laurent22/joplin/blob/dev/packages/server/README.md
       DB_CLIENT: sqlite3
     volumes:
       - joplin-data:/home/joplin
@@ -171,7 +171,7 @@ The example sets the three [environment variables](#configuration) for you:
 
 Already have a Joplin Server? Delete the `joplin` service and the `depends_on` line, and set `DEFAULT_JOPLIN_SERVER`, `JOPLIN_ALLOWED_SERVERS` and, if needed, `JOPLIN_UPSTREAM_HOST` to your server's details.
 
-The example uses SQLite to stay a single container, and publishes the server on localhost only. For real use, put it on PostgreSQL and a proper domain by following the [Joplin Server Docker guide](https://joplinapp.org/help/install/server_docker), then update `APP_BASE_URL` and `JOPLIN_UPSTREAM_HOST` to match.
+The example uses SQLite to stay a single container, and publishes the server on localhost only. For real use, put it on PostgreSQL and a proper domain by following the [Joplin Server Docker guide](https://github.com/laurent22/joplin/blob/dev/packages/server/README.md), then update `APP_BASE_URL` and `JOPLIN_UPSTREAM_HOST` to match.
 
 ### Jenkins
 
