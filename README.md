@@ -4,6 +4,8 @@ A fast, keyboard-friendly web client for [Joplin Server](https://joplinapp.org/h
 
 > Unofficial. This project is not affiliated with or endorsed by the Joplin project. It was implemented with the help of AI.
 
+![The editor on a desktop, with notebooks and the note list, next to a note on a phone](docs/screenshots/overview.png)
+
 ## Contents
 
 - [What it does](#what-it-does)

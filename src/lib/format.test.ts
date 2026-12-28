@@ -19,6 +19,9 @@ describe('snippet', () => {
 	it('strips markdown syntax', () => {
 		expect(snippet('# Title\n\nSome **bold** and [a link](http://x) ![img](:/abc)\n\n- item\n- [x] done')).toBe('Title Some bold and a link item done');
 	});
+	it('shows the cells of a table without its pipes and rule', () => {
+		expect(snippet('## Route\n\n| Day | Km |\n|---|:--:|\n| Sat | 14 |\n\nA | B stays')).toBe('Route Day Km Sat 14 A | B stays');
+	});
 	it('drops code fences and truncates', () => {
 		expect(snippet('```js\nsecret()\n```\nafter')).toBe('after');
 		expect(snippet('a'.repeat(200), 20)).toBe(`${'a'.repeat(20)}…`);

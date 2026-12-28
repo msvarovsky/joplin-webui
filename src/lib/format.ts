@@ -11,10 +11,25 @@ export function relativeTime(ms: number, now = Date.now()): string {
 	return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/** The line under a table's header, such as `|---|:--:|`. */
+const tableRule = /^(?=.*\|)\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** Turns Markdown tables into their cell texts: the rule goes, and so do the pipes around the cells. */
+function flattenTables(markdown: string): string {
+	const lines = markdown.split('\n');
+	for (let i = 1; i < lines.length; i++) {
+		if (!lines[i - 1].includes('|') || !tableRule.test(lines[i])) continue;
+		let end = i;
+		while (end + 1 < lines.length && lines[end + 1].includes('|')) end++;
+		for (let row = i - 1; row <= end; row++) lines[row] = row === i ? '' : lines[row].replace(/(?<!\\)\|/g, ' ').replace(/\\\|/g, '|');
+		i = end;
+	}
+	return lines.join('\n');
+}
+
 /** Plain-text preview of Markdown for note list rows. */
 export function snippet(markdown: string, max = 110): string {
-	const text = markdown
-		.replace(/```[\s\S]*?```/g, ' ')
+	const text = flattenTables(markdown.replace(/```[\s\S]*?```/g, ' '))
 		.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
 		.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/^\s{0,3}#{1,6}\s+/gm, '')
