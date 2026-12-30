@@ -205,6 +205,8 @@ test('the whole sync row starts a sync, whether you hit the text or the icon', a
 	await signedIn(page);
 	const row = page.getByRole('button', { name: /^Sync now/ });
 	await expect(row).toContainText('Synced');
+	await expect(row.locator('small')).toHaveText(/^took .+ s$/);
+	await expect(row.locator('small')).toHaveCount(0, { timeout: 8000 });
 
 	// One sync may need several delta requests (the change log is paged), so wait for "more than before".
 	let syncs = 0;
@@ -217,6 +219,7 @@ test('the whole sync row starts a sync, whether you hit the text or the icon', a
 	};
 
 	await syncedAfter(() => row.locator('.status').click()); // on the text
+	await expect(row.locator('small')).toHaveText(/^took .+ s$/); // shown again after each sync
 	await syncedAfter(() => row.locator('.sync-icon').click()); // on the icon
 
 	// A click on the empty part of the row counts too
@@ -360,7 +363,7 @@ async function withNote(page: Page, run: (api: Awaited<ReturnType<typeof serverA
 	}
 }
 
-// There's no Edit button: clicking the note body opens the editor.
+// Clicking the note body opens the editor (so does the Edit button in the header).
 const edit = (page: Page) => page.locator('.body');
 const save = (page: Page) => page.getByRole('button', { name: 'Save' });
 /** Editing starts in the editable preview: go on to the Markdown source. */
@@ -404,8 +407,128 @@ test('edits a note and stores exactly the change on the server', async ({ page }
 	});
 });
 
+test('typing h2. and a space turns the line into a heading', async ({ page }) => {
+	await withNote(page, async () => {
+		await edit(page).click();
+		const preview = page.getByRole('textbox', { name: 'Note body', exact: true });
+		await preview.press('Control+End');
+		await preview.press('Enter');
+		await expect(page.getByRole('button', { name: 'Heading 2' })).toHaveAttribute('title', 'Heading 2 (h2. + space)');
+		await preview.pressSequentially('h2. Heading two');
+		await preview.press('Enter');
+		await preview.pressSequentially('plain h1. text');
+		await expect(preview.locator('h2')).toHaveText('Heading two');
+		await expect(preview.locator('h1')).toHaveCount(0);
+
+		await page.getByRole('tab', { name: 'Code' }).click();
+		const source = page.getByLabel('Note body (Markdown)');
+		await expect(source).toHaveValue('original body\n\n## Heading two\n\nplain h1. text');
+		await source.press('Control+End');
+		await source.press('Enter');
+		await source.pressSequentially('h3. Heading three');
+		await expect(source).toHaveValue(/\n### Heading three$/);
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard changes' }).click();
+	});
+});
+
+test('a heading shortcut after a soft line break changes only that line', async ({ page }) => {
+	await withNote(page, async () => {
+		await edit(page).click();
+		const preview = page.getByRole('textbox', { name: 'Note body', exact: true });
+		await preview.getByText('second').click();
+		await preview.press('End');
+		await preview.press('Shift+Enter');
+		await preview.pressSequentially('h1. middle');
+		await expect(preview.locator('h1')).toHaveText('middle');
+		await page.getByRole('tab', { name: 'Code' }).click();
+		await expect(page.getByLabel('Note body (Markdown)')).toHaveValue(/^first\s+second\n\n# middle\n\nthird$/);
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard changes' }).click();
+	}, 'first\nsecond\nthird');
+});
+
+test('Jira-style shortcuts format what is typed in the preview', async ({ page }) => {
+	await withNote(page, async () => {
+		const preview = page.getByRole('textbox', { name: 'Note body', exact: true });
+		const source = page.getByLabel('Note body (Markdown)');
+		for (const [typed, markdown] of [
+			['* item', '- item'],
+			['- item', '- item'],
+			['# item', '1. item'],
+			['[] task', '- [ ] task'],
+			['* [] task', '- [ ] task'],
+			['bq. quoted', '> quoted'],
+			['{code} x = 1', '```\nx = 1\n```'],
+			['a ~~gone~~ b', 'a ~~gone~~ b'],
+			['a -gone- b', 'a ~~gone~~ b'],
+			['a *big* b', 'a **big** b'],
+			['a _soft_ b', 'a *soft* b'],
+			['a [docs|https://example.com/a] b', 'a [docs](https://example.com/a) b'],
+			['a !https://example.com/p.png! b', 'a ![](https://example.com/p.png) b'],
+			['h5. deep', '##### deep'],
+			['---- ', '---'],
+			['a {{x}} b', 'a `x` b'],
+			['|| head', '| Column 1 | Column 2 | Column 3 |'],
+			['||one||two|| ', '| one | two |'],
+		]) {
+			await edit(page).click();
+			await preview.press('Control+End');
+			await preview.press('Enter');
+			await preview.pressSequentially(typed);
+			await page.getByRole('tab', { name: 'Code' }).click();
+			const value = (await source.inputValue()).replace(/\u00a0/g, ' ');
+			expect.soft(value, typed).toContain(`original body\n\n${markdown}`);
+			await page.getByRole('button', { name: 'Cancel' }).click();
+			await page.getByRole('button', { name: 'Discard changes' }).click();
+		}
+		await edit(page).click();
+		await page.getByRole('tab', { name: 'Code' }).click();
+		for (const [typed, markdown] of [['* a', '- a'], ['# a', '1. a'], ['## b', '## b'], ['[] a', '- [ ] a'], ['- [] a', '- [ ] a'], ['bq. a', '> a'], ['{code} a', '```\na\n```'], ['{{a}} b', '`a` b'], ['*a* b', '**a** b'], ['**a** b', '**a** b'], ['x -a- b', 'x ~~a~~ b'], ['a well-known- b', 'a well-known- b'], ['[d|https://e.com] b', '[d](https://e.com) b'], ['h4. a', '#### a'], ['||a||b|| ', '| a | b |\n| --- | --- |\n|  |  |\n|  |  |']]) {
+			await source.fill('');
+			await source.pressSequentially(typed);
+			await expect.soft(source, typed).toHaveValue(markdown);
+		}
+		const chooser = page.waitForEvent('filechooser');
+		await source.press('Alt+Shift+I');
+		await chooser;
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard changes' }).click();
+	});
+});
+
+test('Ctrl+Enter leaves a code block for the line below it', async ({ page }) => {
+	await withNote(page, async () => {
+		await edit(page).click();
+		const preview = page.getByRole('textbox', { name: 'Note body', exact: true });
+		const source = page.getByLabel('Note body (Markdown)');
+		await preview.press('Control+End');
+		await preview.press('Enter');
+		await preview.pressSequentially('{code} x = 1');
+		await expect(page.getByText('to continue below')).toBeVisible();
+		await preview.press('Control+Enter');
+		await expect(page.getByText('to continue below')).toBeHidden();
+		await preview.pressSequentially('after');
+		await page.getByRole('tab', { name: 'Code' }).click();
+		await expect(source).toHaveValue('original body\n\n```\nx = 1\n```\n\nafter');
+
+		await source.fill('```\nx\n```\nrest');
+		await source.press('Control+Home');
+		await source.press('ArrowDown');
+		await source.press('Control+Enter');
+		await source.pressSequentially('after');
+		await expect(source).toHaveValue('```\nx\n```\nafter\nrest');
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Discard changes' }).click();
+	});
+});
+
 test('clicking the title or the body starts editing in that field', async ({ page }) => {
 	await withNote(page, async () => {
+		await page.getByRole('button', { name: 'Edit note' }).click();
+		await expect(page.getByRole('textbox', { name: 'Note body', exact: true })).toBeFocused();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+
 		await page.locator('h1', { hasText: 'Editable' }).click();
 		await expect(page.getByLabel('Title', { exact: true })).toBeFocused();
 		await page.getByRole('button', { name: 'Cancel' }).click();
@@ -1223,6 +1346,25 @@ test('a sync that was already running does not undo a deletion made while it was
 		await expect(page.locator('.note', { hasText: 'Editable' })).toHaveCount(0); // and did not bring the note back
 		expect(prop(await api.raw(), 'deleted_time')).toMatch(/^\d{13}$/);
 	});
+});
+
+test('the Trash heading is tinted like a notebook one', async ({ page }) => {
+	await signedIn(page);
+	await page.goto('/?trash=1');
+	await expect(page.locator('.list header')).toHaveClass(/notebook/);
+	await page.goto('/');
+	await expect(page.locator('.list header')).toHaveClass(/notebook/);
+	await expect(page.getByText('Synced just now')).toBeVisible();
+	await page.screenshot({ path: 'test-results/allheader.png' });
+});
+
+test('clicking a notebook under a note in the list opens that notebook', async ({ page }) => {
+	await signedIn(page);
+	const note = page.locator('.list a.note').filter({ hasText: 'With image' });
+	await note.getByRole('link', { name: 'Projects' }).click();
+	await expect(page.locator('.list h1')).toContainText('Projects');
+	await expect(page).toHaveURL(/folder=/);
+	await expect(page).not.toHaveURL(/note=/);
 });
 
 test('items already in a real Joplin Trash stay hidden (deleted_time is plain milliseconds)', async ({ page }) => {

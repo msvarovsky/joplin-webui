@@ -59,12 +59,16 @@ async function collectChanges(db: JoplinDb, onProgress: (p: SyncProgress) => voi
 			}
 			throw e;
 		}
-		for (const c of page.items) changes.set(c.item_name, c);
+		for (const c of page.items) {
+			changes.delete(c.item_name); // to the end: the map stays in the order of each item's last change
+			changes.set(c.item_name, c);
+		}
 		if (page.cursor) latestCursor = cursor = page.cursor;
 		onProgress({ phase: 'listing', done: changes.size, total: 0 });
 		if (!page.has_more) break;
 	}
-	return { changes: [...changes.values()], cursor: latestCursor };
+	// Newest first: what was worked on recently shows up while the rest is still downloading.
+	return { changes: [...changes.values()].reverse(), cursor: latestCursor };
 }
 
 export interface SyncInfo {
@@ -91,6 +95,7 @@ export async function readSyncInfo(): Promise<SyncInfo> {
 }
 
 export async function sync(db: JoplinDb, onProgress: (p: SyncProgress) => void = () => {}): Promise<SyncResult> {
+	const started = Date.now();
 	const result: SyncResult = { updated: 0, deleted: 0, skippedEncrypted: 0, failed: [] };
 	const { changes, cursor } = await collectChanges(db, onProgress);
 
@@ -160,6 +165,7 @@ export async function sync(db: JoplinDb, onProgress: (p: SyncProgress) => void =
 	setServerEncryption(info.e2ee === true);
 	await setMeta(db, 'syncVersion', info.version);
 	await setMeta(db, 'lastSync', Date.now());
+	await setMeta(db, 'lastSyncMs', Date.now() - started);
 	onProgress({ phase: 'done', done: toFetch.length, total: toFetch.length });
 	return result;
 }

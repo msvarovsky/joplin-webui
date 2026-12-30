@@ -35,6 +35,7 @@ class App {
 	failed = $state<string[]>([]);
 	encryptedSkipped = $state(0);
 	lastSync = $state<number | null>(null);
+	lastSyncMs = $state<number | null>(null); // how long that sync took
 	/** Whether the sync target is end-to-end encrypted; null = unknown. */
 	e2ee = $state<boolean | null>(null);
 	/** Notes, live or trashed, that the server still stores readable. */
@@ -251,6 +252,7 @@ class App {
 		this.tagCounts = tagCounts;
 		this.tagTrashCounts = tagTrashCounts;
 		this.lastSync = (await getMeta<number>(this.db, 'lastSync')) ?? null;
+		this.lastSyncMs = (await getMeta<number>(this.db, 'lastSyncMs')) ?? null;
 		this.encryptedSkipped = (await getMeta<number>(this.db, 'encryptedSkipped')) ?? 0;
 		this.e2ee = (await getMeta<boolean | null>(this.db, 'e2ee')) ?? null;
 		this.syncVersion = (await getMeta<number | null>(this.db, 'syncVersion')) ?? null;
@@ -268,7 +270,8 @@ class App {
 		try {
 			const r = await sync(this.db, (p) => {
 				this.progress = p;
-				if (p.phase !== 'fetching' || !p.done || showing || Date.now() - shownAt < 500) return;
+				// Showing it reloads and redraws the whole list, so the longer the list, the less often.
+				if (p.phase !== 'fetching' || !p.done || showing || Date.now() - shownAt < Math.max(500, this.totalNotes * 3)) return;
 				showing = this.reload().finally(() => {
 					shownAt = Date.now();
 					showing = null;

@@ -140,7 +140,7 @@
 
 <aside class="side" aria-label="Navigation">
 	<div class="drawer-head">
-		<button class="icon-btn" aria-label="Close menu" onclick={onclose}><Icon name="x" /></button>
+		<button class="icon-btn" aria-label="Close menu" title="Close menu (Esc)" onclick={onclose}><Icon name="x" /></button>
 		<!-- The header's logo and name, which the open drawer covers. The name makes way when the row is too narrow. -->
 		<a class="brand" href="/" aria-label="Joplin WebUI" onclick={onclose}>
 			<Logo size={28} />
@@ -178,7 +178,7 @@
 		<div class="h2row">
 			<h2><Icon name="tag" size={14} />Tags</h2>
 			<span class="acts">
-				<button class="icon-btn" aria-label="Manage tags" aria-haspopup="dialog" title="Manage tags" onclick={() => (manageTagsOpen = true)}><Icon name="more" size={15} /></button>
+				<button class="icon-btn" aria-label="Manage tags" aria-haspopup="dialog" title="Manage tags" onclick={() => (manageTagsOpen = true)}><Icon name="tagSettings" size={17} /></button>
 				<button class="icon-btn" aria-label="New tag" title={blocked ?? 'New tag'} disabled={!!blocked} onclick={startNewTag}><Icon name="plus" size={15} /></button>
 			</span>
 		</div>

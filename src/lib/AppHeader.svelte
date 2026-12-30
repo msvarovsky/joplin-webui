@@ -2,7 +2,7 @@
 	import { flushSync, onMount } from 'svelte';
 	import { app } from '#lib/app.svelte.ts';
 	import { theme } from '#lib/theme.svelte.ts';
-	import { relativeTime } from '#lib/format.ts';
+	import { duration, relativeTime } from '#lib/format.ts';
 	import Icon from './Icon.svelte';
 	import Logo from './Logo.svelte';
 
@@ -106,6 +106,16 @@
 			? app.progress?.phase === 'fetching' && app.progress.total ? `${syncWord} ${app.progress.done} / ${app.progress.total}` : `${syncWord}…`
 			: app.lastSync ? `Synced ${relativeTime(app.lastSync, now)}` : 'Not synced yet',
 	);
+	// How long it took is news only for a moment: 5 seconds after a sync finishes.
+	let justDone = $state(false);
+	$effect(() => {
+		const left = (app.lastSync ?? 0) + 5000 - Date.now();
+		justDone = left > 0;
+		if (!justDone) return;
+		const t = setTimeout(() => (justDone = false), left);
+		return () => clearTimeout(t);
+	});
+	const took = $derived(justDone && !app.syncing && app.lastSyncMs !== null ? `took ${duration(app.lastSyncMs)}` : '');
 	const progress = $derived(app.progress?.phase === 'fetching' && app.progress.total ? (app.progress.done / app.progress.total) * 100 : null);
 </script>
 
@@ -121,7 +131,7 @@
 	<div class="search" class:shown={searchShown}>
 		<span class="glass"><Icon name="search" size={16} /></span>
 		<!-- While the box has the focus, the magnifier's place is a button that empties it (or, when it is empty, leaves it). -->
-		<button type="button" class="clear lead" aria-label="Clear search" onpointerdown={(e) => e.preventDefault()} onclick={() => { if (!search) return searchEl?.blur(); search = ''; onsearch('', true); searchEl?.focus(); }}><Icon name="x" size={16} /></button>
+		<button type="button" class="clear lead" aria-label="Clear search" title="Clear search (Esc)" onpointerdown={(e) => e.preventDefault()} onclick={() => { if (!search) return searchEl?.blur(); search = ''; onsearch('', true); searchEl?.focus(); }}><Icon name="x" size={16} /></button>
 		<input
 			bind:this={searchEl}
 			type="search"
@@ -132,7 +142,7 @@
 			onkeydown={onSearchKey}
 		/>
 		{#if search}
-			<button class="clear trail" aria-label="Clear search" onpointerdown={(e) => e.preventDefault()} onclick={() => { search = ''; onsearch('', true); searchEl?.focus(); }}><Icon name="x" size={14} /></button>
+			<button class="clear trail" aria-label="Clear search" title="Clear search (Esc)" onpointerdown={(e) => e.preventDefault()} onclick={() => { search = ''; onsearch('', true); searchEl?.focus(); }}><Icon name="x" size={14} /></button>
 		{:else}
 			<kbd>/ or Space</kbd>
 		{/if}
@@ -144,13 +154,13 @@
 			<span class="e2ee" class:partial={!!app.readableNotes} role="img" aria-label={label} title={`${label}\n${cipherNote}`}><Icon name={app.readableNotes ? 'lockOpen' : 'lock'} size={20} /></span>
 		{/if}
 
-		<button class="icon-btn search-toggle" aria-label={searchShown ? 'Close search' : 'Open search'} aria-expanded={searchShown} onclick={toggleSearch}><Icon name={searchShown ? 'x' : 'search'} size={18} /></button>
+		<button class="icon-btn search-toggle" aria-label={searchShown ? 'Close search' : 'Open search'} title={searchShown ? 'Close search (Esc)' : 'Open search (/ or Space)'} aria-expanded={searchShown} onclick={toggleSearch}><Icon name={searchShown ? 'x' : 'search'} size={18} /></button>
 
 		<!-- A split button: the pill starts a sync, the chevron opens a menu with "Sync" and "Resync"; the latter wipes the local copy and downloads everything again. -->
 		<div class="split" class:busy={app.syncing} bind:this={splitEl}>
-			<button class="sync" disabled={app.syncing} aria-busy={app.syncing} aria-label={app.syncing ? syncLabel : `Sync now. ${syncLabel}`} title={app.syncing ? undefined : 'Click to sync now'} onclick={() => app.sync()}>
+			<button class="sync" disabled={app.syncing} aria-busy={app.syncing} aria-label={app.syncing ? syncLabel : `Sync now. ${syncLabel}${took && `, ${took}`}`} title={app.syncing ? undefined : 'Click to sync now'} onclick={() => app.sync()}>
 				<span class="sync-icon"><Icon name="refresh" size={16} /></span>
-				<span class="status">{syncLabel}</span>
+				<span class="status">{syncLabel}{#if took}<small>{took}</small>{/if}</span>
 			</button>
 			<button class="caret" disabled={app.syncing} aria-label="More sync options" aria-haspopup="menu" aria-expanded={syncMenu} onclick={() => (syncMenu = !syncMenu)}>
 				<Icon name="chevronDown" size={14} />
@@ -201,6 +211,8 @@
 
 	.split { position: relative; display: inline-flex; }
 	.sync { display: inline-flex; align-items: center; gap: 0.5rem; height: 2.5rem; padding: 0 0.75rem; border: 1px solid var(--border); border-radius: var(--radius) 0 0 var(--radius); background: var(--bg); color: var(--text-soft); font-size: 0.85rem; transition: background 0.12s; }
+	.status { display: grid; text-align: left; line-height: 1.25; }
+	.status small { font-size: 0.7rem; color: var(--muted); }
 	.caret { display: grid; place-items: center; width: 2rem; height: 2.5rem; padding: 0; border: 1px solid var(--border); border-left: 0; border-radius: 0 var(--radius) var(--radius) 0; background: var(--bg); color: var(--muted); transition: background 0.12s, color 0.12s; }
 	.sync:hover:not(:disabled), .caret:hover:not(:disabled), .caret[aria-expanded='true'] { background: var(--hover); }
 	.caret:hover:not(:disabled) { color: var(--text); }

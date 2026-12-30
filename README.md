@@ -185,7 +185,7 @@ Pick a server or add one with **+**, then sign in with your email and password. 
 
 ### Notes
 
-- **Sidebar**: All notes, your notebooks with their note counts, the Trash, and your tags. The `+` buttons create notebooks and tags. The `…` on a notebook opens its menu (new note, new sub-notebook, rename, move, delete). A notebook can move into another one or to the top level, but not into itself or its own sub-notebooks. The `…` next to **Tags** opens the tag manager, where you rename and delete tags.
+- **Sidebar**: All notes, your notebooks with their note counts, the Trash, and your tags. The `+` buttons create notebooks and tags. The `…` on a notebook opens its menu (new note, new sub-notebook, rename, move, delete). A notebook can move into another one or to the top level, but not into itself or its own sub-notebooks. The tag-and-gear button next to **Tags** opens the tag manager, where you rename and delete tags.
 - **Middle panel**: the notes in the open notebook. The arrow in its heading goes up one level. With **Show sub-notebooks in the note list** (Settings → Preferences) its sub-notebooks are listed above the notes, with their note counts. A click on a tag in the sidebar shows the notes that have it (several tags: any of them); the **−** inside the tag hides the notes that have it; pressing the active one again turns it off. Under the heading, any tags you're filtering by appear as chips (excluded ones marked “not”); the `×` on a chip drops that tag, and **Clear tags** drops them all. The sort button orders by updated time, created time or title, and clicking the field already in use reverses it. The `…` on a note moves it to another notebook or deletes it.
 - **Right panel**: the open note. Click the title or the body to edit, or the notebook's name to move the note to another notebook. Task lists show as checkboxes. On a phone, the arrow at the top goes back to the list.
 - **Notebook icons**: a name that starts with an emoji (e.g. `🍲 Recipes`) shows it as the icon, and sorting ignores it. **Colour notebook icons** (Settings → Preferences) colours the other icons in the sidebar by name.
@@ -237,6 +237,9 @@ Encryption can be switched on in **Settings → Server**: choose the sign-in pas
 | `/` or Space | anywhere | Focus the search box. |
 | `Ctrl`+`S`, `Esc` | editor | Save, cancel. |
 | `Ctrl`+`B`, `I`, `K` | editor, Markdown text | Bold, italic, link. |
+| `Ctrl`+`Enter` | editor, code block | Continue below the block. |
+
+On a Mac, use `⌘` for `Ctrl`. The formatting buttons show the rest of the shortcuts in their tooltips. The editor also takes Jira-style typing: `h2.`, `*`, `#`, `[]`, `bq.` or `{code}` followed by a space at the start of a line, and `*bold*`, `_italic_` or `{{code}}` followed by a space within it.
 
 ## Limitations
 

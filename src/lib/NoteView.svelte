@@ -96,7 +96,7 @@
 	<div class="page">
 		<div class="top">
 			<!-- Phone only: the list is a screen of its own there. -->
-			<button class="back" aria-label="Back to Notes" title="Back to Notes" onclick={onback}><Icon name="levelUp" size={18} /></button>
+			<button class="back" aria-label="Back to Notes" title="Back to Notes (←)" onclick={onback}><Icon name="levelUp" size={18} /></button>
 			{#if path.length}
 				<nav class="crumbs" aria-label="Notebook">
 					{#if onmove && !blocked}
@@ -107,12 +107,13 @@
 				</nav>
 			{/if}
 			{#if app.e2ee && !note.encryption_applied}<span class="enc" role="img" aria-label="Not encrypted" title="Not encrypted"><Icon name="lockOpen" size={16} /></span>{/if}
-			<button class="del" aria-label="Delete note" title={deleteBlocked ?? 'Move to Trash'} disabled={!!deleteBlocked || deleting} onclick={remove}><Icon name="trash" size={16} /></button>
+			<button class="edit" aria-label="Edit note" title={blocked ?? 'Edit note (Enter on the note in the list)'} disabled={!!blocked} onclick={() => startEdit('body')}><Icon name="pencil" size={15} />Edit</button>
+			<button class="del" aria-label="Delete note" title={deleteBlocked ?? 'Move to Trash (Delete on the note in the list)'} disabled={!!deleteBlocked || deleting} onclick={remove}><Icon name="trash" size={16} /></button>
 		</div>
 		{#if deleteError}<p class="note-msg error" role="alert"><Icon name="alert" size={16} />{deleteError}</p>{/if}
 		{#if blocked}<p class="blocked"><Icon name="lock" size={13} />{blocked}</p>{/if}
 
-		<!-- Without an Edit button, keyboard users reach the editor by tabbing to the title or body and pressing Enter. -->
+		<!-- Besides the Edit button, clicking the title or body (or Enter on either) opens the editor right there. -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 		<h1 class:done={!!note.is_todo && !!note.todo_completed} class:editable={!blocked} tabindex={blocked ? undefined : 0} title={blocked ?? undefined} onclick={() => startEdit('title')} onkeydown={(e) => e.key === 'Enter' && e.target === e.currentTarget && startEdit('title')}>
 			{#if note.is_todo}<span class="todo" class:done={!!note.todo_completed}><Icon name={note.todo_completed ? 'todoDone' : 'todo'} size={24} /></span>{/if}
@@ -139,11 +140,14 @@
 	.crumbs { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--muted); min-width: 0; }
 	.crumbs button { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; min-height: 2.1rem; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: inherit; font: inherit; text-align: left; transition: color 0.12s, background 0.12s; }
 	.crumbs button:hover { background: var(--hover); color: var(--text); }
-	.del { display: grid; margin-left: auto; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--muted); transition: color 0.12s, background 0.12s; }
+	.edit { display: inline-flex; flex: none; margin-left: auto; align-items: center; gap: 0.4rem; height: 2.1rem; padding: 0 0.7rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); font: inherit; font-size: 0.8rem; font-weight: 600; transition: filter 0.12s; }
+	.edit:hover:not(:disabled) { filter: brightness(1.08); }
+	.edit:disabled { opacity: 0.5; cursor: not-allowed; }
+	.del { display: grid; flex: none; place-items: center; width: 2.1rem; height: 2.1rem; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); color: var(--muted); transition: color 0.12s, background 0.12s; }
 	.del:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
 	.del:disabled { opacity: 0.5; cursor: not-allowed; }
 	.enc { display: grid; flex: none; margin-left: auto; place-items: center; width: 2.1rem; height: 2.1rem; color: var(--muted); }
-	.enc + .del { margin-left: 0; }
+	.enc + .edit { margin-left: 0; }
 	.blocked { display: flex; align-items: center; gap: 0.4rem; margin: -0.2rem 0 0.8rem; font-size: 0.78rem; color: var(--muted); }
 	h1 { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-size: 2rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.025em; overflow-wrap: anywhere; }
 	h1.done { color: var(--muted); text-decoration: line-through; }

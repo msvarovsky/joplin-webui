@@ -8,39 +8,43 @@
 
 <script lang="ts">
 	import type { FormatState } from '#lib/editor/format.ts';
+	import { altShift, mod } from '#lib/platform.ts';
 	import Icon, { type IconName } from './Icon.svelte';
 
 	let { active, uploading = false, recording = false, onaction }: { active: FormatState; uploading?: boolean; recording?: boolean; onaction: (a: FormatAction) => void } = $props();
 
-	const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-
-	type Item = { action: FormatAction; label: string; icon?: IconName; text?: string; on?: boolean; key?: string };
+	type Item = { action: FormatAction; label: string; icon?: IconName; text?: string; on?: boolean; key?: string; typed?: string; alt?: string; note?: string }; // key: with Ctrl/⌘; alt: with Alt+Shift; typed: then a space
 	const groups: Item[][] = $derived([
 		[
-			{ action: 'bold', label: 'Bold', icon: 'bold', on: active.bold, key: 'B' },
-			{ action: 'italic', label: 'Italic', icon: 'italic', on: active.italic, key: 'I' },
-			{ action: 'strike', label: 'Strikethrough', icon: 'strike', on: active.strike },
-			{ action: 'code', label: 'Inline code', icon: 'code', on: active.code },
+			{ action: 'bold', label: 'Bold', icon: 'bold', on: active.bold, key: 'B', typed: '*text*' },
+			{ action: 'italic', label: 'Italic', icon: 'italic', on: active.italic, key: 'I', typed: '_text_' },
+			{ action: 'strike', label: 'Strikethrough', icon: 'strike', on: active.strike, typed: '-text-' },
+			{ action: 'code', label: 'Inline code', icon: 'code', on: active.code, typed: '{{text}}' },
 		],
 		[
-			{ action: 'h1', label: 'Heading 1', text: 'H1', on: active.heading === 1 },
-			{ action: 'h2', label: 'Heading 2', text: 'H2', on: active.heading === 2 },
-			{ action: 'h3', label: 'Heading 3', text: 'H3', on: active.heading === 3 },
+			{ action: 'h1', label: 'Heading 1', text: 'H1', on: active.heading === 1, typed: 'h1.' },
+			{ action: 'h2', label: 'Heading 2', text: 'H2', on: active.heading === 2, typed: 'h2.' },
+			{ action: 'h3', label: 'Heading 3', text: 'H3', on: active.heading === 3, typed: 'h3.' },
 		],
 		[
-			{ action: 'bullet', label: 'Bulleted list', icon: 'listBullet', on: active.list === 'bullet' },
-			{ action: 'number', label: 'Numbered list', icon: 'listNumber', on: active.list === 'number' },
-			{ action: 'todo', label: 'Checklist', icon: 'todoDone', on: active.list === 'todo' },
-			{ action: 'quote', label: 'Quote', icon: 'quote', on: active.quote },
-			{ action: 'codeBlock', label: 'Code block', icon: 'codeBlock', on: active.codeBlock },
+			{ action: 'bullet', label: 'Bulleted list', icon: 'listBullet', on: active.list === 'bullet', typed: '*' },
+			{ action: 'number', label: 'Numbered list', icon: 'listNumber', on: active.list === 'number', typed: '#' },
+			{ action: 'todo', label: 'Checklist', icon: 'todoDone', on: active.list === 'todo', typed: '[]' },
+			{ action: 'quote', label: 'Quote', icon: 'quote', on: active.quote, typed: 'bq.' },
+			{ action: 'codeBlock', label: 'Code block', icon: 'codeBlock', on: active.codeBlock, typed: '{code}', note: `${mod}Enter leaves it` },
 		],
 		[
-			{ action: 'link', label: 'Link', icon: 'link', key: 'K' },
-			{ action: 'image', label: uploading ? 'Uploading image…' : 'Insert image', icon: 'image' },
-			{ action: 'audio', label: 'Record audio', icon: 'mic', on: recording },
-			{ action: 'table', label: 'Table', icon: 'table' },
+			{ action: 'link', label: 'Link', icon: 'link', key: 'K', typed: '[text|url]' },
+			{ action: 'image', label: uploading ? 'Uploading image…' : 'Insert image', icon: 'image', alt: 'I', typed: '!url!' },
+			{ action: 'audio', label: 'Record audio', icon: 'mic', on: recording, alt: 'R' },
+			{ action: 'table', label: 'Table', icon: 'table', typed: '||name||name||' },
 		],
 	]);
+
+	function hint({ label, key, alt, typed, note }: Item) {
+		const ways = [key && mod + key, alt && altShift + alt, typed && `${typed} + space`].filter(Boolean);
+		return ways.length ? `${label} (${ways.join(' or ')}${note ? `; ${note}` : ''})` : label;
+	}
 
 	// Which sides have buttons scrolled out of sight: each gets a shadow, as the scrollbar is hidden.
 	let bar = $state<HTMLElement>();
@@ -68,7 +72,7 @@
 				<button
 					type="button" class="fb" class:on={it.on}
 					aria-label={it.label} aria-pressed={it.on === undefined ? undefined : it.on}
-					title={it.key ? `${it.label} (${mod}${it.key})` : it.label}
+					title={hint(it)}
 					disabled={it.action === 'image' && uploading}
 					onpointerdown={(e) => e.preventDefault()}
 					onclick={() => onaction(it.action)}

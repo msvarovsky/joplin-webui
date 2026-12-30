@@ -376,7 +376,7 @@
 				href={(id) => url({ note: id }, keepView)} onopen={openNote}
 				onmove={trash ? undefined : async (id) => (moving = (await app.db!.items.get(id)) ?? null)} ondelete={trashById}
 				onclear={() => nav({}, ['folder', 'q'])} query={q} partial={partialIds} onclearsearch={() => { search = ''; onsearch('', true); }}
-				notebook={!trash && !!app.folderById[folder]} folderId={folder} {subfolders} onfolder={(id) => nav({ folder: id }, ['tag'])}
+				notebook={!trash && !!app.folderById[folder]} {trash} all={!trash && !app.folderById[folder]} folderId={folder} {subfolders} onfolder={(id) => nav({ folder: id }, ['tag'])}
 				onup={() => { const parent = app.folderById[folder]?.parent_id; nav(parent && app.folderById[parent] ? { folder: parent } : {}, ['tag']); }}
 				onbrowse={(id) => nav({ note: id }, keepView, true)} onedit={editNote} onforward={focusView}
 				onback={() => (document.querySelector<HTMLElement>('.side .row.sel .name') ?? document.querySelector<HTMLElement>('.side .row .name'))?.focus()}
@@ -434,7 +434,7 @@
 						<Icon name="trash" size={16} />
 						<span>This note is in the Trash.</span>
 						<button class="restore" disabled={restoring || !!app.deleteBlockedReason} title={app.deleteBlockedReason ?? 'Restore this note'} onclick={() => restore(trashedNote!)}>{restoring ? 'Restoring…' : 'Restore'}</button>
-						<button class="purge" disabled={restoring || !!app.deleteBlockedReason} title={app.deleteBlockedReason ?? 'Delete this note permanently'} onclick={() => (purging = trashedNote)}>Delete permanently</button>
+						<button class="purge" disabled={restoring || !!app.deleteBlockedReason} title={app.deleteBlockedReason ?? 'Delete this note permanently (Delete on the note in the list)'} onclick={() => (purging = trashedNote)}>Delete permanently</button>
 					</div>
 					<h1>{trashedNote.title || 'Untitled'}</h1>
 					<pre>{trashedNote.body}</pre>

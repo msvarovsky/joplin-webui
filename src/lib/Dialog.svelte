@@ -39,7 +39,7 @@
 	dialog[open] { animation: pop 0.18s var(--ease); }
 	dialog::backdrop { background: rgb(8 12 20 / 0.5); backdrop-filter: blur(2px); }
 	@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
-	h2 { margin: 0 0 0.4rem; font-size: 1.1rem; letter-spacing: -0.01em; }
+	h2 { margin: 0 0 0.4rem; font-size: 1.1rem; letter-spacing: -0.01em; text-align: center; }
 	.content { color: var(--text-soft); line-height: 1.5; }
 	.content :global(p) { margin: 0 0 0.6rem; }
 	.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 1.2rem; }

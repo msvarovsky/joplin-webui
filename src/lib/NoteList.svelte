@@ -13,7 +13,7 @@
 	import Icon from './Icon.svelte';
 	import { tick } from 'svelte';
 
-	let { notes, heading, subtitle = '', selectedId, sort, onsort, loading, searching, emptyTitle, emptyText, showNotebook = true, draggable = false, ontag, filterTags = [], excludedTags = [], onuntag, onclear, query = '', partial, onclearsearch, onedit, onbrowse, onback, onforward, href, onopen, actions, onmove, ondelete, notebook = false, folderId = '', subfolders = [], onfolder, onup }: {
+	let { notes, heading, subtitle = '', selectedId, sort, onsort, loading, searching, emptyTitle, emptyText, showNotebook = true, draggable = false, ontag, filterTags = [], excludedTags = [], onuntag, onclear, query = '', partial, onclearsearch, onedit, onbrowse, onback, onforward, href, onopen, actions, onmove, ondelete, notebook = false, trash = false, all = false, folderId = '', subfolders = [], onfolder, onup }: {
 		/** Picked "Move to notebook…" / "Delete note" in a note's "…" menu. Leave onmove unset to hide that item. */
 		onmove?: (id: string) => void; ondelete?: (id: string) => void;
 		notes: JoplinItem[]; heading: string; subtitle?: string; selectedId: string; sort: NoteSort; onsort: (s: NoteSort) => void; loading: boolean; searching: boolean;
@@ -45,6 +45,10 @@
 		href: (id: string) => string; onopen: (id: string) => void; actions?: Snippet;
 		/** The list is one notebook's: its heading is tinted to set it apart from the notes. */
 		notebook?: boolean;
+		/** The list is the Trash: its heading is tinted like a notebook's. */
+		trash?: boolean;
+		/** The list is not one notebook's (All notes, or a search through them): tinted too, with that row's icon. */
+		all?: boolean;
 		/** That notebook, so the heading can wear the same icon and colour as its row in the sidebar. */
 		folderId?: string;
 		/** Notebooks inside the open one, listed above its notes. */
@@ -184,10 +188,10 @@
 <svelte:window ondragend={dragEnd} ondrop={dragEnd} onpointerdown={outside} onresize={() => closeMenu()} />
 
 <section class="list" aria-label="Notes">
-	<header class:notebook class:tinted={notebook && prefs.colorNotebooks && !splitEmoji(heading).emoji} style:--h={app.notebookHues[folderId]}>
+	<header class:notebook={notebook || trash || all} class:tinted={notebook && prefs.colorNotebooks && !splitEmoji(heading).emoji} style:--h={app.notebookHues[folderId]}>
 		{#if notebook && onup}<button type="button" class="up" aria-label="Back" title="Back" onclick={onup}><Icon name="levelUp" size={18} /></button>{/if}
 		<div class="h">
-			<h1>{#if notebook}<NotebookIcon title={heading} />{/if}{notebook ? splitEmoji(heading).name : heading}</h1>
+			<h1>{#if notebook}<NotebookIcon title={heading} />{:else if trash}<Icon name="trash" size={16} />{:else if all}<Icon name="files" size={16} />{/if}{notebook ? splitEmoji(heading).name : heading}</h1>
 			<p>{notes.length} {notes.length === 1 ? 'note' : 'notes'}{subtitle ? ` · ${subtitle}` : ''}</p>
 		</div>
 		<div class="order" use:dismiss>
@@ -262,7 +266,7 @@
 				</span>
 				{#if snippet(n.body ?? '')}<span class="snip">{snippet(n.body ?? '')}</span>{/if}
 				<span class="foot">
-					{#if showNotebook && path.length}<span class="nb"><NotebookPath id={n.parent_id} size={12} /></span>{/if}
+					{#if showNotebook && path.length}<span class="nb"><NotebookPath id={n.parent_id} size={12} onpick={onfolder} /></span>{/if}
 					{#if app.tagsByNote[n.id]?.length}
 						<span class="tags">{#each app.tagsByNote[n.id] as t (t.id)}<span class="chip" style:--h={app.tagHues[t.id] ?? tagHue(t.title ?? '')}>{t.title}</span>{/each}</span>
 					{/if}
@@ -291,7 +295,7 @@
 			{#if onmove}
 				<button role="menuitem" disabled={!!editBlocked} title={editBlocked ?? undefined} onclick={() => pickAction('move')}><Icon name="folder" size={15} />Move to notebook…</button>
 			{/if}
-			<button role="menuitem" class="danger" disabled={!!deleteBlocked} title={deleteBlocked ?? undefined} onclick={() => pickAction('delete')}><Icon name="trash" size={15} />Delete note</button>
+			<button role="menuitem" class="danger" disabled={!!deleteBlocked} title={deleteBlocked ?? 'Delete note (Delete key on the note)'} onclick={() => pickAction('delete')}><Icon name="trash" size={15} />Delete note</button>
 		</div>
 	{/if}
 </section>

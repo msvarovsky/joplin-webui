@@ -224,6 +224,88 @@ export function toggleBlock(text: string, start: number, end: number, kind: Bloc
 }
 
 /**
+ * Jira-style shortcuts: typed at the start of a line, followed by a space, they turn the line into that block.
+ * On-screen keyboards may type a no-break space.
+ */
+const LINE_SHORTCUTS = [
+	[/^h1\.$/i, 'h1'], [/^h2\.$/i, 'h2'], [/^h3\.$/i, 'h3'], [/^h4\.$/i, 'h4'], [/^h5\.$/i, 'h5'], [/^h6\.$/i, 'h6'],
+	[/^[*-]$/, 'bullet'], [/^#$/, 'number'], [/^\[\]$/, 'todo'],
+	[/^(?:bq\.|\{quote\})$/i, 'quote'], [/^(?:\{code\}|\{noformat\}|```)$/i, 'codeBlock'], [/^----$/, 'rule'],
+	[/^\|\|(?:.*\|\|)?$/, 'table'], // "||" alone, or with the column names: "||one||two||"
+] as const;
+
+export const lineShortcut = (typed: string) =>
+	/[ \u00a0]$/.test(typed) ? (LINE_SHORTCUTS.find(([re]) => re.test(typed.slice(0, -1)))?.[1] ?? null) : null;
+
+/** The column names typed as "||one||two||". */
+export const tableHeaders = (typed: string) => typed.slice(0, -1).split('||').slice(1, -1).map((h) => h.trim());
+
+export interface InlineShortcut {
+	/** How many characters before the caret it replaces, the space included. */
+	length: number;
+	kind: 'strong' | 'em' | 's' | 'code' | 'a' | 'img';
+	text: string;
+	url: string;
+	markdown: string;
+}
+
+// Jira's marks count only at the start of a word, so that "2*3*" or "a well-known- " stay as they are.
+const INLINE_SHORTCUTS = [
+	[/\{\{([^{}\n]+)\}\}[ \u00a0]$/, 'code'],
+	[/`([^`\n]+)`[ \u00a0]$/, 'code'],
+	[/~~([^~\n]+)~~[ \u00a0]$/, 's'],
+	[/(?<![^\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*[ \u00a0]$/, 'strong'],
+	[/(?<![^\s(])_([^\s_](?:[^_\n]*[^\s_])?)_[ \u00a0]$/, 'em'],
+	[/(?<![^\s(])-([^\s-](?:[^\n]*?[^\s-])?)-[ \u00a0]$/, 's'],
+	[/(?<![^\s(])!(https?:\/\/[^\s!]+)![ \u00a0]$/, 'img'],
+	[/(?<![^\s(])\[(?:([^\]|\n]+)\|)?(https?:\/\/[^\s\]|]+)\][ \u00a0]$/, 'a'],
+] as const;
+
+export function inlineShortcut(before: string): InlineShortcut | null {
+	for (const [re, kind] of INLINE_SHORTCUTS) {
+		const m = re.exec(before);
+		if (!m) continue;
+		const url = kind === 'a' ? m[2] : kind === 'img' ? m[1] : '';
+		const text = kind === 'a' ? (m[1] ?? url) : kind === 'img' ? '' : m[1];
+		const mark = { strong: '**', em: '_', s: '~~', code: '`', a: '', img: '' }[kind];
+		const markdown = kind === 'a' ? `[${text}](${url})` : kind === 'img' ? `![](${url})` : mark + text + mark;
+		return { length: m[0].length, kind, text, url, markdown };
+	}
+	return null;
+}
+
+/** The edit to make in the Markdown source once the space after a shortcut is in; null when there is nothing to change. */
+export function shortcutEdit(text: string, start: number, end: number): Edit | null {
+	if (start !== end || codeBlockAt(text, start)) return null;
+	const ls = lineStart(text, start);
+	const { indent, quote, rest } = parts(text.slice(ls, start));
+	const from = ls + indent.length + quote.length;
+	// "- " is already a list in Markdown, so "[] " typed after it still makes a to-do.
+	const bare = rest.replace(/^[-*+] (?=\[\] )/, '');
+	const action = lineShortcut(bare);
+	if (action === 'table') {
+		const headers = tableHeaders(bare);
+		const e = insertTable(text.slice(0, from) + text.slice(start), from, from, headers.length ? headers : undefined);
+		return { ...e, to: e.to + (start - from) };
+	}
+	if (action === 'codeBlock') return caretAt(from + 4, from, start, '```\n\n```');
+	if (action) {
+		const marker =
+			action === 'bullet' ? '- ' : action === 'number' ? '1. ' : action === 'todo' ? '- [ ] ' : action === 'quote' ? '> '
+			: action === 'rule' ? '---\n' : `${'#'.repeat(Number(action[1]))} `;
+		// A rule right under a line of text would turn that line into a heading.
+		const gap = action === 'rule' && from > 0 && !text.slice(0, from).endsWith('\n\n') ? '\n' : '';
+		return marker === rest ? null : caretAt(from + gap.length + marker.length, from, start, gap + marker);
+	}
+	const found = inlineShortcut(rest);
+	if (!found) return null;
+	const insert = `${found.markdown} `;
+	// Markdown's own "~~", "`" and "_" are already right.
+	if (insert === rest.slice(-found.length).replace('\u00a0', ' ')) return null;
+	return caretAt(start - found.length + insert.length, start - found.length, start, insert);
+}
+
+/**
  * Enter at the end of a list item or quote line starts the next item; Enter on an empty item ends the list.
  * Returns null when the key should just do what it normally does.
  */
@@ -270,6 +352,15 @@ export function codeBlockAt(text: string, pos: number): { from: number; to: numb
 	return null;
 }
 
+/** Puts the caret on an empty line right after the code block it is in, adding one if needed. Null outside a block. */
+export function exitCodeBlock(text: string, pos: number): Edit | null {
+	const block = codeBlockAt(text, pos);
+	if (!block) return null;
+	const next = block.to + 1;
+	const empty = next <= text.length && next === lineEnd(text, next);
+	return caretAt(next, block.to, block.to, empty ? '' : '\n');
+}
+
 export function toggleCodeBlock(text: string, start: number, end: number): Edit {
 	const block = codeBlockAt(text, start);
 	if (block) return { from: block.from, to: block.to, insert: block.inner, selStart: block.from, selEnd: block.from + block.inner.length };
@@ -298,14 +389,16 @@ export function insertLink(text: string, start: number, end: number): Edit {
 }
 
 /** A small empty table after the selection, set apart from the paragraphs around it. */
-export function insertTable(text: string, start: number, end: number): Edit {
-	const table = '| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |';
+export function insertTable(text: string, start: number, end: number, headers = ['Column 1', 'Column 2', 'Column 3']): Edit {
+	const row = (cells: string[]) => `| ${cells.join(' | ')} |`;
+	const empty = row(headers.map(() => ''));
+	const table = [row(headers), row(headers.map(() => '---')), empty, empty].join('\n');
 	const before = text.slice(0, end);
 	const after = text.slice(end);
 	const pre = !before ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
 	const post = !after ? '' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
 	const selStart = end + pre.length + 2;
-	return { from: end, to: end, insert: pre + table + post, selStart, selEnd: selStart + 'Column 1'.length };
+	return { from: end, to: end, insert: pre + table + post, selStart, selEnd: selStart + headers[0].length };
 }
 
 /** Replaces the selection with `insert`, leaving the caret after it. */

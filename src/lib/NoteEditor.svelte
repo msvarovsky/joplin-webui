@@ -12,6 +12,7 @@
 	import { prefs } from '#lib/preferences.svelte.ts';
 	import { addThumbnails, fetchThumbnail } from '#lib/youtube.ts';
 	import type { JoplinItem } from '#lib/joplin/types.ts';
+	import { mod } from '#lib/platform.ts';
 	import AudioRecorder from './AudioRecorder.svelte';
 	import Dialog from './Dialog.svelte';
 	import FormatBar, { type FormatAction } from './FormatBar.svelte';
@@ -90,6 +91,16 @@
 		}
 		return fmt.formatState(body, sel.start, sel.end);
 	});
+	// While the caret is in a code block, say how to get out of it: right under the block in the preview.
+	const codeHint = `${mod}Enter to continue below`;
+	let hintTop = $state<number | null>(null);
+	$effect(() => {
+		richSel;
+		const node = previewEl && getSelection()?.anchorNode;
+		const pre = node && (node instanceof Element ? node : node.parentElement)?.closest('pre');
+		hintTop = pre && previewEl!.contains(pre) ? pre.offsetTop + pre.offsetHeight : null;
+	});
+	const inSourceCode = $derived(tab === 'write' && !!fmt.codeBlockAt(body, sel.start));
 	const syncSel = () => bodyEl && (sel = { start: bodyEl.selectionStart, end: bodyEl.selectionEnd });
 
 	// ---- editing in the preview: what's typed there is turned back into Markdown ----
@@ -107,7 +118,29 @@
 		else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
 			format('link');
+		} else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && rich.exitCodeBlock(previewEl)) {
+			e.preventDefault();
+			syncFromPreview();
+			richSel++;
 		}
+	}
+	// Jira-style shortcuts ("h2. ", "* ", "bq. ", "{{code}} "...) format what was typed. Checked once the text is in, which also
+	// covers on-screen keyboards; applied right after the input event, as editing commands can't run inside it.
+	function onPreviewInput(e: Event) {
+		syncFromPreview();
+		if (!(e as InputEvent).inputType?.startsWith('insert')) return;
+		queueMicrotask(() => {
+			if (!previewEl || !rich.typedShortcut(previewEl)) return;
+			syncFromPreview();
+			richSel++;
+		});
+	}
+	function onBodyInput(e: Event) {
+		syncSel();
+		if (!(e as InputEvent).inputType?.startsWith('insert')) return;
+		queueMicrotask(() => {
+			if (bodyEl) run(fmt.shortcutEdit(bodyEl.value, bodyEl.selectionStart, bodyEl.selectionEnd));
+		});
 	}
 	function onPreviewPaste(e: ClipboardEvent) {
 		// Pasted formatting from other pages would bring markup we can't save; paste the text only.
@@ -211,6 +244,14 @@
 				run(edit);
 			}
 		} else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+			if (e.key === 'Enter' && bodyEl) {
+				const edit = fmt.exitCodeBlock(body, bodyEl.selectionStart);
+				if (edit) {
+					e.preventDefault();
+					run(edit);
+				}
+				return;
+			}
 			const action = ({ b: 'bold', i: 'italic', k: 'link' } as const)[e.key.toLowerCase() as 'b' | 'i' | 'k'];
 			if (action) {
 				e.preventDefault();
@@ -322,6 +363,11 @@
 		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
 			e.preventDefault();
 			void save();
+		} else if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyI' || e.code === 'KeyR') && !discardOpen && !conflict && !notebookOpen) {
+			e.preventDefault();
+			if (e.code === 'KeyI') {
+				if (!uploading) format('image');
+			} else format('audio');
 		} else if (e.key === 'Escape' && !discardOpen && !conflict) {
 			e.preventDefault(); // else this same Esc also cancels the "Discard?" dialog that cancel() opens, and it closes at once
 			cancel();
@@ -341,8 +387,8 @@
 		</div>
 		<span class="status" aria-live="polite">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'No changes'}</span>
 		{#if app.e2ee && !note.encryption_applied}<span class="enc" role="img" aria-label="Not encrypted" title="Not encrypted"><Icon name="lockOpen" size={16} /></span>{/if}
-		<button class="btn" onclick={cancel} disabled={saving}>Cancel</button>
-		<button class="btn primary" onclick={() => save()} disabled={!dirty || saving || recorderOpen || needsFolder} title={recorderOpen ? 'Insert or discard the recording first' : needsFolder ? 'Choose a notebook first' : undefined}>
+		<button class="btn" title="Cancel (Esc)" onclick={cancel} disabled={saving}>Cancel</button>
+		<button class="btn primary" onclick={() => save()} disabled={!dirty || saving || recorderOpen || needsFolder} title={recorderOpen ? 'Insert or discard the recording first' : needsFolder ? 'Choose a notebook first' : `Save (${mod}S)`}>
 			{#if saving}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="check" size={16} />{/if}Save
 		</button>
 	</div>
@@ -378,15 +424,17 @@
 		{#if tab === 'write'}
 			<textarea
 				bind:this={bodyEl} bind:value={body} aria-label="Note body (Markdown)" placeholder="Start writing…" spellcheck="true"
-				onkeydown={onBodyKey} onkeyup={syncSel} onpointerup={syncSel} onfocus={syncSel} oninput={syncSel} onselect={syncSel}
+				onkeydown={onBodyKey} onkeyup={syncSel} onpointerup={syncSel} onfocus={syncSel} oninput={onBodyInput} onselect={syncSel}
 			></textarea>
+			{#if inSourceCode}<p class="codehint source">{codeHint}</p>{/if}
 		{:else}
 			<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 			<div
 				class="preview" bind:this={previewEl} contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note body" tabindex="0" spellcheck="true"
-				oninput={syncFromPreview} onchange={onPreviewChange} onkeydown={onPreviewKey} onpaste={onPreviewPaste}
+				oninput={onPreviewInput} onchange={onPreviewChange} onkeydown={onPreviewKey} onpaste={onPreviewPaste}
 				onfocus={() => document.execCommand('defaultParagraphSeparator', false, 'p')}
 			>{@html previewHtml}</div>
+			{#if hintTop !== null}<p class="codehint under" style:top="{hintTop}px">{codeHint}</p>{/if}
 		{/if}
 	</div>
 </div>
@@ -430,7 +478,7 @@
 	.spinner { width: 0.9rem; height: 0.9rem; border: 2px solid color-mix(in srgb, var(--on-accent) 35%, transparent); border-top-color: var(--on-accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
 	@keyframes spin { to { transform: rotate(360deg); } }
 
-	.page { flex: 1; width: 100%; padding: 0.9rem 2rem 3rem; display: flex; flex-direction: column; gap: 0.8rem; }
+	.page { flex: 1; width: 100%; padding: 0.9rem 2rem 3rem; position: relative; display: flex; flex-direction: column; gap: 0.8rem; }
 	.msg { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0; padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); font-size: 0.85rem; line-height: 1.4; }
 	.msg :global(svg) { margin-top: 0.1rem; }
 	.msg.error { background: var(--danger-soft); color: var(--danger); }
@@ -459,6 +507,11 @@
 	.preview :global(pre code) { padding: 0; border: 0; background: none; }
 	.preview :global(blockquote) { padding-left: 1rem; border-left: 3px solid var(--accent); color: var(--muted); }
 	.preview :global(li.task-item) { list-style: none; margin-left: -1.3rem; }
+	.codehint { margin: 0 0 0 1rem; font-style: italic; font-size: 0.72rem; line-height: 1.3; color: var(--muted); pointer-events: none; }
+	/* Fits in the block's bottom margin, so nothing moves when it appears. */
+	.codehint.under { position: absolute; left: 2rem; }
+	.codehint.source { position: sticky; bottom: 0.5rem; align-self: flex-start; }
+	@media (pointer: coarse) { .codehint { display: none; } } /* no such keys on a touch screen */
 	.hint { color: var(--muted); margin: 0; font-size: 0.85rem; }
 	.nb { grid-template-columns: auto minmax(0, 18rem); align-items: center; gap: 0.7rem; }
 
@@ -470,6 +523,7 @@
 		.btn { padding: 0.4rem 0.7rem; }
 		.status { display: none; }
 		.page { padding: 1.1rem 1.1rem 3rem; }
+		.codehint.under { left: 1.1rem; }
 		.title { font-size: 1.6rem; }
 	}
 	.enc { display: grid; flex: none; color: var(--muted); }

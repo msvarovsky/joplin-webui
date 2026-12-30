@@ -65,3 +65,10 @@ export function mbToBytes(text: string): number | null {
 	if (!Number.isFinite(n) || n < 0) throw new Error('Sizes must be a positive number of MB, or empty for the default.');
 	return Math.round(n * mb);
 }
+
+/** How long something took: "0.4 s", "12 s", "2 min 5 s". */
+export function duration(ms: number): string {
+	if (ms < 9950) return `${(ms / 1000).toFixed(1)} s`;
+	const s = Math.round(ms / 1000);
+	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
