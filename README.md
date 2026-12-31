@@ -1,5 +1,7 @@
 # Joplin WebUI
 
+[![Docker Hub](https://img.shields.io/badge/Docker_Hub-msvarovsky%2Fjoplin--webui-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/msvarovsky/joplin-webui)
+
 A fast, keyboard-friendly web client for [Joplin Server](https://github.com/laurent22/joplin/blob/dev/packages/server/README.md). Sign in to your own server, browse your notebooks and tags, search, and read and edit your notes from any browser.
 
 > Unofficial. This project is not affiliated with or endorsed by the Joplin project. It was implemented with the help of AI.
