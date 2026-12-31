@@ -86,6 +86,18 @@ $env:DEFAULT_JOPLIN_SERVER='http://rpi:3020'; $env:JOPLIN_UPSTREAM_HOST='192.168
 
 ## Deploying
 
+### Docker Hub image
+
+A ready-made image for `amd64` and `arm64` (e.g. a Raspberry Pi) is on [Docker Hub](https://hub.docker.com/r/msvarovsky/joplin-webui), so you don't need to build anything:
+
+```bash
+docker run -d --name Joplin-WebUI -p 5173:5173 -e DEFAULT_JOPLIN_SERVER=http://rpi:3020 -e JOPLIN_ALLOWED_SERVERS=http://rpi:3020 msvarovsky/joplin-webui
+```
+
+Use your own server's address in both variables (see [Configuration](#configuration)), then open http://localhost:5173.
+
+### Building it yourself
+
 ```bash
 npm run build      # static output with an index.html fallback, using adapter-static
 npm run preview    # serves the build on port 5173, with the /api proxy
