@@ -6,7 +6,7 @@
 //      the edit started from -> ConflictError if somebody else changed it
 //   3. patch only title/body/updated times into the server's own text (see patchNote)
 //   4. upload, release the lock, and update the local copy
-import { acquireSyncLock, deleteItem, releaseSyncLock } from './client';
+import { acquireSyncLock, deleteItem, loadSession, releaseSyncLock } from './client';
 import type { JoplinDb } from './db';
 import { localItem, readItem, writeBlob, writeItem } from './vault';
 import { isEncrypted, newItemId, patchDeletedTime, patchFolderParent, patchFolderTitle, patchNote, patchParentId, patchTagTitle, serializeFolder, serializeNewNote, serializeNoteTag, serializeResource, serializeTag, unserialize, type NoteEdit } from './serializer';
@@ -43,14 +43,19 @@ export interface SaveOptions {
 	overwrite?: boolean;
 }
 
+// This browser holds one lock however many writes are under way (tags upload in the background).
+let lockUsers = 0;
+
 /** Runs `fn` while holding a sync lock, translating the "exclusive lock" refusal into something readable. */
 export async function withSyncLock<T>(fn: () => Promise<T>): Promise<T> {
 	const id = clientId();
 
+	lockUsers++;
 	await acquireSyncLock(id).catch((e) => {
 		if (e?.code === 'hasExclusiveLock') {
 			e.message = 'Another Joplin app is working on this server right now (for example an upgrade). Try again in a moment.';
 		}
+		lockUsers--;
 		throw e;
 	});
 
@@ -60,9 +65,11 @@ export async function withSyncLock<T>(fn: () => Promise<T>): Promise<T> {
 		return await fn();
 	} finally {
 		clearInterval(renew);
-		await releaseSyncLock(id).catch(() => {
-			/* the lock expires on its own */
-		});
+		if (--lockUsers === 0) {
+			await releaseSyncLock(id).catch(() => {
+				/* the lock expires on its own */
+			});
+		}
 	}
 }
 
@@ -191,29 +198,86 @@ async function noteTagLinks(db: JoplinDb, noteId: string, tagId: string): Promis
 }
 
 /** Attaches a tag to a note (no-op if it already is). */
-export async function addTagToNote(db: JoplinDb, noteId: string, tagId: string): Promise<void> {
-	if ((await noteTagLinks(db, noteId, tagId)).length) return;
+// Tags change in the local copy first, so they show at once, and are uploaded afterwards, one change at
+// a time and in the order they were made.
+let tagQueue: Promise<unknown> = Promise.resolve();
+let tagsWaiting = 0;
+/** Items whose upload failed: nothing may link to them, and undoing a later change mustn't bring them back. */
+const neverSaved = new Set<string>();
 
-	const id = newItemId();
-	const raw = serializeNoteTag(id, noteId, tagId, Date.now());
-	await withSyncLock(() => writeItem(`${id}.md`, raw));
-	await db.items.put(localItem(raw));
+export interface TagChange {
+	/** Settles when the server has the change; if it fails, the local copy has been put back first. */
+	saved: Promise<void>;
+}
+
+const warnOnLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+
+function queueTagUpload(upload: () => Promise<void>, undo: () => Promise<unknown>): TagChange {
+	if (!tagsWaiting++) globalThis.addEventListener?.('beforeunload', warnOnLeave);
+	const saved = tagQueue
+		.then(() => withSyncLock(upload))
+		.catch(async (e) => {
+			if (loadSession()) await undo(); // signed out: there is no copy to put back
+			throw e;
+		})
+		.finally(() => {
+			if (!--tagsWaiting) globalThis.removeEventListener?.('beforeunload', warnOnLeave);
+		});
+	tagQueue = saved.catch(() => {});
+	return { saved };
+}
+
+/**
+ * Puts a tag on a note, given the tag's id or a name; a name no tag has yet creates the tag under the
+ * same lock. Returns null if the note already has it.
+ */
+export async function addTagToNote(db: JoplinDb, noteId: string, tag: { id: string } | { title: string }): Promise<TagChange | null> {
+	const raws: string[] = [];
+	let tagId: string;
+	if ('id' in tag) tagId = tag.id;
+	else {
+		const clean = cleanTagTitle(tag.title);
+		const existing = findTagByTitle(await allTags(db), clean);
+		tagId = existing?.id ?? newItemId();
+		if (!existing) raws.push(serializeTag(tagId, clean, Date.now()));
+	}
+	if ((await noteTagLinks(db, noteId, tagId)).length) return null;
+	raws.push(serializeNoteTag(newItemId(), noteId, tagId, Date.now()));
+
+	const items = raws.map(localItem);
+	await db.items.bulkPut(items);
+
+	return queueTagUpload(
+		async () => {
+			if (neverSaved.has(tagId)) throw new Error('The tag could not be created.');
+			for (const [i, raw] of raws.entries()) await writeItem(`${items[i].id}.md`, raw);
+		},
+		async () => {
+			for (const item of items) neverSaved.add(item.id);
+			await db.items.bulkDelete(items.map((i) => i.id));
+		},
+	);
 }
 
 /** Detaches a tag from a note. The tag itself stays, even if no note uses it any more. */
-export async function removeTagFromNote(db: JoplinDb, noteId: string, tagId: string): Promise<void> {
+export async function removeTagFromNote(db: JoplinDb, noteId: string, tagId: string): Promise<TagChange | null> {
 	const links = await noteTagLinks(db, noteId, tagId);
-	if (!links.length) return;
+	if (!links.length) return null;
 
-	await withSyncLock(async () => {
-		for (const l of links) await deleteItem(`${l.id}.md`);
-	});
 	await db.items.bulkDelete(links.map((l) => l.id));
+
+	return queueTagUpload(
+		async () => {
+			for (const l of links) await deleteItem(`${l.id}.md`);
+		},
+		() => db.items.bulkPut(links.filter((l) => !neverSaved.has(l.id))),
+	);
 }
 
 /** Renames a tag. Names stay unique ignoring case, like in the Joplin apps. */
 export async function renameTag(db: JoplinDb, tagId: string, title: string): Promise<JoplinItem> {
 	const clean = cleanTagTitle(title);
+	await tagQueue; // a tag just created here has to reach the server first
 	const tags = await allTags(db);
 	const local = tags.find((t) => t.id === tagId);
 	if (!local) throw new Error('This tag no longer exists.');
@@ -249,6 +313,7 @@ export async function tagNoteCount(db: JoplinDb, tagId: string): Promise<number>
  * The notes themselves are untouched. We sync first so that links created on other devices are included.
  */
 export async function deleteTag(db: JoplinDb, tagId: string): Promise<void> {
+	await tagQueue; // or a link still uploading would be left behind
 	await sync(db);
 	const links = (await db.items.where('tag_id').equals(tagId).toArray()).filter((l) => l.type_ === ModelType.NoteTag);
 

@@ -338,6 +338,8 @@ async function findItems(api: Api, match: (raw: string) => boolean) {
 	return out;
 }
 const isTag = (raw: string, title: string) => raw.startsWith(`${title}\n\n`) && raw.endsWith('type_: 5');
+/** Tags show before they are uploaded: wait for that before looking at the server or leaving the page. */
+const tagsSaved = (page: Page) => expect(page.locator('.tags[aria-busy]')).toHaveAttribute('aria-busy', 'false');
 const linksTo = (raw: string, noteId: string) => raw.includes(`note_id: ${noteId}`) && raw.endsWith('type_: 6');
 const purge = async (api: Api, match: (raw: string) => boolean) => {
 	for (const { name } of await findItems(api, match)) await api.del(name);
@@ -810,6 +812,7 @@ test('adds an existing tag to a note and removes it again', async ({ page }) => 
 			await page.getByRole('combobox', { name: 'Tag name' }).fill('impo');
 			await page.getByRole('option', { name: 'important' }).click();
 			await expect(page.locator('.tag', { hasText: 'important' })).toBeVisible();
+			await tagsSaved(page);
 			await expect(page.getByRole('combobox', { name: 'Tag name' })).toBeHidden();
 
 			const links = await findItems(api, (raw) => linksTo(raw, noteId));
@@ -821,9 +824,11 @@ test('adds an existing tag to a note and removes it again', async ({ page }) => 
 			await page.reload();
 			await page.locator('.note', { hasText: 'Editable' }).click();
 			await expect(page.locator('.tag', { hasText: 'important' })).toBeVisible();
+			await tagsSaved(page);
 
 			await page.getByRole('button', { name: 'Remove tag important' }).click();
 			await expect(page.locator('.tag')).toHaveCount(0);
+			await tagsSaved(page);
 			expect(await findItems(api, (raw) => linksTo(raw, noteId))).toHaveLength(0);
 			expect(await api.raw(`${importantTagId}.md`)).toContain('important'); // the tag itself stays
 		} finally {
@@ -843,6 +848,7 @@ test('creates a tag while tagging from the editor, with the keyboard', async ({ 
 			await box.press('Enter');
 
 			await expect(page.locator('.tag', { hasText: 'Brand New' })).toBeVisible();
+			await tagsSaved(page);
 			await expect(save(page)).toBeDisabled(); // tags are separate from the note text: not a pending edit
 
 			const tags = await findItems(api, (raw) => isTag(raw, 'Brand New'));
@@ -859,6 +865,7 @@ test('creates a tag while tagging from the editor, with the keyboard', async ({ 
 
 			await page.getByRole('button', { name: 'Cancel' }).click();
 			await expect(page.locator('.tag', { hasText: 'Brand New' })).toBeVisible();
+			await tagsSaved(page);
 		} finally {
 			await purge(api, (raw) => linksTo(raw, noteId) || isTag(raw, 'Brand New'));
 		}
@@ -877,6 +884,7 @@ test('typing an existing tag name in another case picks that tag instead of crea
 			await expect(page.getByRole('option', { name: /Create/ })).toHaveCount(0);
 			await box.press('Enter');
 			await expect(page.locator('.tag', { hasText: 'important' })).toBeVisible();
+			await tagsSaved(page);
 			expect(await tagCount()).toBe(before);
 
 			// Already attached: it's no longer offered
@@ -896,6 +904,58 @@ const tagRaw = (title: string, ms: number) =>
 const linkRaw = (id: string, forNote: string, ms: number) =>
 	`id: ${id}\nnote_id: ${forNote}\ntag_id: ${ownTagId}\ncreated_time: ${stamp(ms)}\nupdated_time: ${stamp(ms)}\nuser_created_time: ${stamp(ms)}\nuser_updated_time: ${stamp(ms)}\nencryption_cipher_text: \nencryption_applied: 0\nis_shared: 0\ntype_: 6`;
 const usesOwnTag = (raw: string) => raw.includes(`id: ${ownTagId}`) || raw.includes(`tag_id: ${ownTagId}`);
+
+test.describe('tagging by touch', () => {
+	test.use({ hasTouch: true });
+
+	test('tapping a tag in the list over the note body does not start editing', async ({ page }) => {
+		await withNote(page, async (api) => {
+			try {
+				await page.getByRole('button', { name: 'Add tag' }).click();
+				const option = page.getByRole('option', { name: 'important' });
+				await option.hover(); // also waits for the list to stop moving
+				const o = (await option.boundingBox())!;
+				const body = (await page.locator('.body').boundingBox())!;
+				const point = { x: o.x + o.width / 2, y: o.y + o.height / 2 };
+				expect(point.y).toBeGreaterThan(body.y); // the list really does cover the body
+				const cdp = await page.context().newCDPSession(page);
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+				await page.waitForTimeout(200); // a finger stays down for a moment
+				await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+				await expect(page.locator('.view .tag', { hasText: 'important' })).toBeVisible();
+				await expect(page.getByRole('combobox', { name: 'Tag name' })).toBeHidden();
+				await page.waitForTimeout(500); // the click comes after the release
+				await expect(save(page)).toBeHidden();
+				await tagsSaved(page);
+			} finally {
+				await purge(api, (raw) => linksTo(raw, noteId));
+			}
+		});
+	});
+});
+
+test('a tag shows at once, and is taken back if the server refuses it', async ({ page }) => {
+	await withNote(page, async (api) => {
+		const other = 'f'.repeat(32);
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		await page.route('**/api/locks', async (route) => { await held; await route.continue(); });
+		try {
+			await page.getByRole('button', { name: 'Add tag' }).click();
+			await page.getByRole('combobox', { name: 'Tag name' }).fill('Never Saved');
+			await page.keyboard.press('Enter');
+			await expect(page.locator('.view .tag', { hasText: 'Never Saved' })).toBeVisible(); // nothing has reached the server yet
+			expect((await api.lock(2, other)).ok()).toBe(true);
+			release();
+			await expect(page.getByText(/Tag change not saved: Another Joplin app/)).toBeVisible();
+			await expect(page.locator('.view .tag')).toHaveCount(0);
+			await expect(sideTag(page, 'Never Saved')).toHaveCount(0);
+			expect(await findItems(api, (raw) => isTag(raw, 'Never Saved') || linksTo(raw, noteId))).toHaveLength(0);
+		} finally {
+			await api.unlock(2, other);
+		}
+	});
+});
 
 test('renames a tag, keeping everything else about it', async ({ page }) => {
 	await getSession(page);
@@ -1786,6 +1846,7 @@ test('a note with two links to the same tag shows the tag once, and removing it 
 
 		await page.getByRole('button', { name: 'Remove tag important' }).click();
 		await expect(page.locator('.view .tag')).toHaveCount(0);
+		await tagsSaved(page);
 		expect(await findItems(api, (raw) => linksTo(raw, noteId))).toHaveLength(0);
 	} finally {
 		await purge(api, (raw) => linksTo(raw, noteId));

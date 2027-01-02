@@ -190,6 +190,7 @@
 		app.version;
 		const f = folder, t = tagIds, not = notTagIds, text = q, order = sort, trashed = trash, fuzzy = prefs.fuzzySearch && $state.snapshot(prefs.fuzzyOptions);
 		if (!ready || !app.db) return;
+		if (t.length || not.length || text) app.tagVersion; // tags only change this list when it is filtered or searched
 		let stale = false;
 		// Only the notebook's own notes, not those of its sub-notebooks.
 		listNotes(app.db, { folderIds: f ? [f] : undefined, tagIds: t, notTagIds: not, text, fuzzy, sort: order, trashed }).then((r) => {
@@ -262,13 +263,11 @@
 		if (!note || !tag) return toast.show('That note or tag no longer exists.');
 		if (app.tagsByNote[noteId]?.some((t) => t.id === tagId)) return toast.show(`${quote(note.title)} already has the tag “${tag.title}”`);
 		try {
-			await addTagToNote(app.db!, noteId, tagId);
-			await app.reload();
+			await app.showTagChange(await addTagToNote(app.db!, noteId, { id: tagId }));
 			toast.show(`Tagged ${quote(note.title)} with “${tag.title}”`, {
 				label: 'Undo',
 				run: async () => {
-					await removeTagFromNote(app.db!, noteId, tagId);
-					await app.reload();
+					await app.showTagChange(await removeTagFromNote(app.db!, noteId, tagId));
 				},
 			});
 		} catch (e) {

@@ -7,6 +7,8 @@ import * as vault from '#lib/joplin/vault.ts';
 import { readSyncInfo, sync, type SyncProgress } from '#lib/joplin/sync.ts';
 import { allOfType } from '#lib/joplin/queries.ts';
 import { spreadHues } from '#lib/joplin/tags.ts';
+import type { TagChange } from '#lib/joplin/edit.ts';
+import { toast } from '#lib/toast.svelte.ts';
 import { buildFolderTree, type FolderNode } from '#lib/joplin/tree.ts';
 import { ModelType, type JoplinItem } from '#lib/joplin/types.ts';
 
@@ -26,6 +28,12 @@ class App {
 	tagCounts = $state<Record<string, number>>({});
 	/** Notes per tag that are in the Trash. */
 	tagTrashCounts = $state<Record<string, number>>({});
+	/** Bumped when only tags were reloaded (`version` is for everything). */
+	tagVersion = $state(0);
+	/** Tag changes on their way to the server. */
+	tagsSaving = $state(0);
+	private liveNotes = new Set<string>();
+	private trashedNoteIds = new Set<string>();
 	folderById = $state<Record<string, JoplinItem>>({});
 	/** The colour of each notebook's icon, when notebook colours are switched on. */
 	notebookHues = $derived(spreadHues(Object.values(this.folderById)));
@@ -231,7 +239,40 @@ class App {
 		this.counts = counts;
 		this.readableNotes = readable;
 		this.totalNotes = total;
+		this.liveNotes = liveNotes;
+		this.trashedNoteIds = trashedNotes;
 		this.trashedNotes = trashed;
+		await this.loadTags();
+		this.lastSync = (await getMeta<number>(this.db, 'lastSync')) ?? null;
+		this.lastSyncMs = (await getMeta<number>(this.db, 'lastSyncMs')) ?? null;
+		this.encryptedSkipped = (await getMeta<number>(this.db, 'encryptedSkipped')) ?? 0;
+		this.e2ee = (await getMeta<boolean | null>(this.db, 'e2ee')) ?? null;
+		this.syncVersion = (await getMeta<number | null>(this.db, 'syncVersion')) ?? null;
+		this.version++;
+	}
+
+	/** Refreshes what a tag change touches, without reading every note again. */
+	async reloadTags() {
+		if (!this.db) return;
+		await this.loadTags();
+		this.tagVersion++;
+	}
+
+	/** Shows a tag change at once; if the server then refuses it, shows it undone and says why. */
+	async showTagChange(change: TagChange | null) {
+		if (!change) return;
+		this.tagsSaving++;
+		change.saved
+			.catch(async (e) => {
+				await this.reloadTags();
+				toast.show(`Tag change not saved: ${(e as Error).message.trim()}`);
+			})
+			.finally(() => this.tagsSaving--);
+		await this.reloadTags();
+	}
+
+	private async loadTags() {
+		if (!this.db) return;
 		this.tags = (await allOfType(this.db, ModelType.Tag)).sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''));
 		const tagById = new Map(this.tags.map((t) => [t.id, t]));
 		const byNote: Record<string, JoplinItem[]> = {};
@@ -243,20 +284,14 @@ class App {
 			const list = (byNote[l.note_id] ??= []);
 			if (!list.includes(t)) {
 				list.push(t); // two devices can link the same note and tag twice
-				if (liveNotes.has(l.note_id)) tagCounts[t.id] = (tagCounts[t.id] ?? 0) + 1;
-				else if (trashedNotes.has(l.note_id)) tagTrashCounts[t.id] = (tagTrashCounts[t.id] ?? 0) + 1;
+				if (this.liveNotes.has(l.note_id)) tagCounts[t.id] = (tagCounts[t.id] ?? 0) + 1;
+				else if (this.trashedNoteIds.has(l.note_id)) tagTrashCounts[t.id] = (tagTrashCounts[t.id] ?? 0) + 1;
 			}
 		}
 		for (const list of Object.values(byNote)) list.sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''));
 		this.tagsByNote = byNote;
 		this.tagCounts = tagCounts;
 		this.tagTrashCounts = tagTrashCounts;
-		this.lastSync = (await getMeta<number>(this.db, 'lastSync')) ?? null;
-		this.lastSyncMs = (await getMeta<number>(this.db, 'lastSyncMs')) ?? null;
-		this.encryptedSkipped = (await getMeta<number>(this.db, 'encryptedSkipped')) ?? 0;
-		this.e2ee = (await getMeta<boolean | null>(this.db, 'e2ee')) ?? null;
-		this.syncVersion = (await getMeta<number | null>(this.db, 'syncVersion')) ?? null;
-		this.version++;
 	}
 
 	async sync() {

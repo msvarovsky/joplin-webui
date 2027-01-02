@@ -1,8 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { app } from '#lib/app.svelte.ts';
-	import { addTagToNote, createTag, removeTagFromNote } from '#lib/joplin/edit.ts';
-	import { tagsForNote } from '#lib/joplin/queries.ts';
+	import { addTagToNote, removeTagFromNote } from '#lib/joplin/edit.ts';
 	import { findTagByTitle, tagHue } from '#lib/joplin/tags.ts';
 	import type { JoplinItem } from '#lib/joplin/types.ts';
 	import Icon from './Icon.svelte';
@@ -15,7 +14,7 @@
 	let inputEl = $state<HTMLInputElement>();
 	let addBtn = $state<HTMLButtonElement>();
 
-	let noteTags = $state<JoplinItem[]>([]);
+	const noteTags = $derived(app.tagsByNote[noteId] ?? []);
 	let open = $state(false);
 	let query = $state('');
 	let active = $state(0);
@@ -23,12 +22,6 @@
 	let error = $state('');
 
 	const blocked = $derived(app.editBlockedReason);
-
-	$effect(() => {
-		const id = noteId;
-		app.version;
-		tagsForNote(app.db!, id).then((t) => (noteTags = t.sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))));
-	});
 
 	type Option = { kind: 'tag'; tag: JoplinItem } | { kind: 'create'; title: string };
 
@@ -69,7 +62,6 @@
 		error = '';
 		try {
 			await action();
-			await app.reload();
 			return true;
 		} catch (e) {
 			error = (e as Error).message;
@@ -82,13 +74,13 @@
 	async function choose(o: Option | undefined) {
 		// Enter with nothing highlighted means "use what I typed" (creates it, or reports why it can't be).
 		const ok = await run(async () => {
-			const tag = o?.kind === 'tag' ? o.tag : await createTag(app.db!, o?.kind === 'create' ? o.title : query);
-			await addTagToNote(app.db!, noteId, tag.id);
+			const tag = o?.kind === 'tag' ? { id: o.tag.id } : { title: o?.kind === 'create' ? o.title : query };
+			await app.showTagChange(await addTagToNote(app.db!, noteId, tag));
 		});
 		if (ok) closePicker(true);
 	}
 
-	const remove = (t: JoplinItem) => run(() => removeTagFromNote(app.db!, noteId, t.id));
+	const remove = (t: JoplinItem) => run(async () => app.showTagChange(await removeTagFromNote(app.db!, noteId, t.id)));
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
@@ -117,7 +109,7 @@
 	});
 </script>
 
-<div class="tags" bind:this={root}>
+<div class="tags" bind:this={root} aria-busy={app.tagsSaving > 0}>
 	{#each noteTags as t (t.id)}
 		<span class="tag" style:--h={app.tagHues[t.id] ?? tagHue(t.title ?? '')}>
 			{#if tagHref}
@@ -156,14 +148,16 @@
 				</div>
 				<ul id="{uid}-list" role="listbox" aria-label="Tags">
 					{#each options as o, i (o.kind === 'tag' ? o.tag.id : 'create')}
-						<!-- pointerdown (not click) so the input keeps focus -->
+						<!-- Chosen on click: closing the list any earlier lets the rest of the tap land on the note underneath. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events (the keys are handled on the input) -->
 						<li
 							id="{uid}-opt-{i}"
 							role="option"
 							aria-selected={i === active}
 							class:active={i === active}
 								class:create={o.kind === 'create'}
-							onpointerdown={(e) => { e.preventDefault(); void choose(o); }}
+							onpointerdown={(e) => e.preventDefault()}
+							onclick={() => busy || void choose(o)}
 							onmouseenter={() => (active = i)}
 						>
 							{#if o.kind === 'tag'}<span class="chip" style:--h={app.tagHues[o.tag.id] ?? tagHue(o.tag.title ?? '')}>{o.tag.title}</span>{:else}<Icon name="plus" size={13} />Create “{o.title}”{/if}
